@@ -1,25 +1,54 @@
 import {
   AgentIdentity,
-  AgentRole
+  AgentRole,
+  WorkspaceContext
 } from '@opensourcewtf/waaah-types';
-import { db } from './db.js';
+import { generateAgentName } from '../utils/agentNames.js';
+import type { Database } from 'better-sqlite3';
 
 /**
  * Manages the registry of active agents, handling registration, discovery, and capability tracking.
  * Supported by a persistent SQLite database.
+ * 
+ * REQUIRES explicit database injection - no default to prevent accidental production access.
  */
 export class AgentRegistry {
+  private db: Database;
+
+  /**
+   * Creates a new AgentRegistry.
+   * @param db - Database instance (REQUIRED - no default to prevent production leaks)
+   */
+  constructor(db: Database) {
+    this.db = db;
+  }
+
   // We no longer need memory cache as source of truth, but could cache for perf.
   // For now, let's read directly from DB for simplicity and consistency.
 
   /**
    * Registers a new agent or updates an existing one.
    * Handles ID collision with active agents by auto-renaming the new agent.
+   * Auto-generates displayName if not provided.
    * 
-   * @param agent - The agent details (id, role, displayName, capabilities).
+   * @param agent - The agent details (id, role, displayName, capabilities, workspaceContext).
    * @returns The final assigned agent ID (may differ from requested ID if collision occurred).
    */
-  register(agent: { id: string; role: AgentRole; displayName: string; capabilities: string[] }): string {
+  register(agent: {
+    id: string;
+    role: AgentRole;
+    displayName?: string;
+    capabilities: string[];
+    workspaceContext?: WorkspaceContext;
+  }): string {
+    // Auto-generate displayName if not provided
+    const existingNames = new Set(
+      this.getAll()
+        .map(a => a.displayName)
+        .filter((n): n is string => !!n)
+    );
+    const finalDisplayName = agent.displayName || generateAgentName(existingNames);
+
     let finalId = agent.id;
 
     // Check for collision with an ACTIVE agent
@@ -34,14 +63,14 @@ export class AgentRegistry {
         // Collision with active agent! Rename the new one.
         const randomSuffix = Math.random().toString(36).substring(2, 6);
         finalId = `${agent.id}-${randomSuffix}`;
-        // ALSO update the display name so it's unique visually
-        agent.displayName = `${agent.displayName} (${randomSuffix})`;
+        // Use collision suffix for display name too
+        const renamedDisplayName = `${finalDisplayName} (${randomSuffix})`;
         console.log(`[Registry] ID Collision: '${agent.id}' is active. Renaming new agent to '${finalId}' ('${agent.displayName}')`);
       }
     }
 
     // Upsert agent with finalId
-    const stmt = db.prepare(`
+    const stmt = this.db.prepare(`
       INSERT INTO agents (id, role, displayName, lastSeen, capabilities)
       VALUES (@id, @role, @displayName, @lastSeen, @capabilities)
       ON CONFLICT(id) DO UPDATE SET
@@ -62,7 +91,7 @@ export class AgentRegistry {
       stmt.run({
         id: finalId,
         role: agent.role,
-        displayName: agent.displayName,
+        displayName: finalDisplayName,
         lastSeen: Date.now(),
         capabilities: JSON.stringify(agent.capabilities || [])
       });
@@ -87,7 +116,7 @@ export class AgentRegistry {
    * @returns The agent identity or undefined if not found.
    */
   get(agentId: string): (AgentIdentity & { id: string; color?: string; lastSeen?: number }) | undefined {
-    const row = db.prepare('SELECT * FROM agents WHERE id = ?').get(agentId) as any;
+    const row = this.db.prepare('SELECT * FROM agents WHERE id = ?').get(agentId) as any;
     if (!row) return undefined;
     return this.mapRowToIdentity(row);
   }
@@ -102,13 +131,13 @@ export class AgentRegistry {
     const lowerName = displayName.toLowerCase();
 
     // 1. Direct match on displayName
-    let row = db.prepare('SELECT * FROM agents WHERE lower(displayName) = ?').get(lowerName) as any;
+    let row = this.db.prepare('SELECT * FROM agents WHERE lower(displayName) = ?').get(lowerName) as any;
 
     // 2. Alias lookup
     if (!row) {
-      const aliasRow = db.prepare('SELECT agentId FROM aliases WHERE alias = ?').get(lowerName) as any;
+      const aliasRow = this.db.prepare('SELECT agentId FROM aliases WHERE alias = ?').get(lowerName) as any;
       if (aliasRow) {
-        row = db.prepare('SELECT * FROM agents WHERE id = ?').get(aliasRow.agentId) as any;
+        row = this.db.prepare('SELECT * FROM agents WHERE id = ?').get(aliasRow.agentId) as any;
       }
     }
 
@@ -127,7 +156,7 @@ export class AgentRegistry {
    */
   getByRole(role: string): (AgentIdentity & { id: string; color?: string; lastSeen?: number }) | undefined {
     // Pick the most recently seen agent with this role
-    const row = db.prepare('SELECT * FROM agents WHERE role = ? ORDER BY lastSeen DESC LIMIT 1').get(role) as any;
+    const row = this.db.prepare('SELECT * FROM agents WHERE role = ? ORDER BY lastSeen DESC LIMIT 1').get(role) as any;
     if (!row) return undefined;
     return this.mapRowToIdentity(row);
   }
@@ -138,8 +167,34 @@ export class AgentRegistry {
    * @returns An array of all agent identities.
    */
   getAll(): (AgentIdentity & { id: string; color?: string; lastSeen?: number })[] {
-    const rows = db.prepare('SELECT * FROM agents').all() as any[];
+    const rows = this.db.prepare('SELECT * FROM agents').all() as any[];
     return rows.map(r => this.mapRowToIdentity(r));
+  }
+
+  /**
+   * Retrieves agents that have a specific capability.
+   * 
+   * @param capability - The capability to search for (e.g., 'coding', 'testing')
+   * @returns Array of agents with that capability, sorted by lastSeen (most recent first)
+   */
+  getAgentsByCapability(capability: string): (AgentIdentity & { id: string; lastSeen?: number })[] {
+    const allAgents = this.getAll();
+    return allAgents
+      .filter(agent => agent.capabilities?.includes(capability))
+      .sort((a, b) => (b.lastSeen || 0) - (a.lastSeen || 0));
+  }
+
+  /**
+   * Retrieves agents working in a specific workspace.
+   * 
+   * @param repoId - The repository ID to match (e.g., 'OpenSourceWTF/WAAAH')
+   * @returns Array of agents in that workspace, sorted by lastSeen
+   */
+  getAgentsByWorkspace(repoId: string): (AgentIdentity & { id: string; lastSeen?: number })[] {
+    const allAgents = this.getAll();
+    // TODO: Store and retrieve workspaceContext from DB (requires schema migration)
+    // For now, return all agents (scheduler will filter at dispatch time)
+    return allAgents.sort((a, b) => (b.lastSeen || 0) - (a.lastSeen || 0));
   }
 
   /**
@@ -152,7 +207,7 @@ export class AgentRegistry {
   getAllowedDelegates(role: AgentRole): string[] {
     // 1. Try to get from DB first
     let dbDelegates: string[] = [];
-    const row = db.prepare('SELECT canDelegateTo FROM agents WHERE role = ? LIMIT 1').get(role) as any;
+    const row = this.db.prepare('SELECT canDelegateTo FROM agents WHERE role = ? LIMIT 1').get(role) as any;
 
     if (row && row.canDelegateTo) {
       try {
@@ -162,11 +217,12 @@ export class AgentRegistry {
 
     // 2. Define Hardcoded Defaults (The "Constitution")
     const defaults: Record<string, string[]> = {
-      'boss': ['project-manager', 'full-stack-engineer', 'test-engineer', 'ops-engineer', 'designer', 'developer', 'code-monk'],
+      'boss': ['orchestrator', 'project-manager', 'full-stack-engineer', 'test-engineer', 'ops-engineer', 'designer', 'developer', 'code-monk'],
       'project-manager': ['full-stack-engineer', 'test-engineer', 'designer', 'ops-engineer'],
       'full-stack-engineer': ['project-manager', 'test-engineer', 'ops-engineer'],
       'test-engineer': ['full-stack-engineer', 'ops-engineer'], // Report bugs back
-      'ops-engineer': ['full-stack-engineer'] // Escalate issues
+      'ops-engineer': ['full-stack-engineer'], // Escalate issues
+      'orchestrator': ['orchestrator', 'project-manager', 'full-stack-engineer', 'test-engineer', 'ops-engineer', 'designer', 'developer', 'code-monk']
     };
 
     // 3. Merge: If DB has specific rules, use them? Or Union?
@@ -190,7 +246,7 @@ export class AgentRegistry {
   }
 
   heartbeat(agentId: string): void {
-    db.prepare('UPDATE agents SET lastSeen = ? WHERE id = ?').run(Date.now(), agentId);
+    this.db.prepare('UPDATE agents SET lastSeen = ? WHERE id = ?').run(Date.now(), agentId);
   }
 
   /**
@@ -212,12 +268,12 @@ export class AgentRegistry {
     if (sets.length === 0) return false;
 
     args.push(agentId);
-    const result = db.prepare(`UPDATE agents SET ${sets.join(', ')} WHERE id = ?`).run(...args);
+    const result = this.db.prepare(`UPDATE agents SET ${sets.join(', ')} WHERE id = ?`).run(...args);
 
     // Also add the new name as an alias automatically
     if (updates.displayName) {
       try {
-        db.prepare('INSERT OR IGNORE INTO aliases (alias, agentId) VALUES (?, ?)').run(updates.displayName.toLowerCase(), agentId);
+        this.db.prepare('INSERT OR IGNORE INTO aliases (alias, agentId) VALUES (?, ?)').run(updates.displayName.toLowerCase(), agentId);
       } catch (e) { }
     }
 
@@ -225,14 +281,14 @@ export class AgentRegistry {
   }
 
   requestEviction(agentId: string, reason: string): boolean {
-    const result = db.prepare(
+    const result = this.db.prepare(
       'UPDATE agents SET eviction_requested = 1, eviction_reason = ? WHERE id = ?'
     ).run(reason, agentId);
     return result.changes > 0;
   }
 
   checkEviction(agentId: string): { requested: boolean, reason?: string } {
-    const row = db.prepare('SELECT eviction_requested, eviction_reason FROM agents WHERE id = ?').get(agentId) as any;
+    const row = this.db.prepare('SELECT eviction_requested, eviction_reason FROM agents WHERE id = ?').get(agentId) as any;
     if (!row) return { requested: false };
     return {
       requested: Boolean(row.eviction_requested),
@@ -241,7 +297,7 @@ export class AgentRegistry {
   }
 
   clearEviction(agentId: string): void {
-    db.prepare(
+    this.db.prepare(
       'UPDATE agents SET eviction_requested = 0, eviction_reason = NULL WHERE id = ?'
     ).run(agentId);
   }
@@ -253,15 +309,15 @@ export class AgentRegistry {
     const cutoff = Date.now() - intervalMs;
 
     // We fetch all agents first to filter in memory
-    const stmt = db.prepare('SELECT id, lastSeen FROM agents');
+    const stmt = this.db.prepare('SELECT id, lastSeen FROM agents');
     const all = stmt.all() as any[];
 
     for (const a of all) {
       if (activeAgentIds.has(a.id)) continue; // Don't delete busy agents
       if (a.lastSeen < cutoff) {
         console.log(`[Registry] Cleaning up stale agent: ${a.id}`);
-        db.prepare('DELETE FROM agents WHERE id = ?').run(a.id);
-        db.prepare('DELETE FROM aliases WHERE agentId = ?').run(a.id);
+        this.db.prepare('DELETE FROM agents WHERE id = ?').run(a.id);
+        this.db.prepare('DELETE FROM aliases WHERE agentId = ?').run(a.id);
       }
     }
   }
@@ -280,13 +336,13 @@ export class AgentRegistry {
 
   // Helper to get color
   getAgentColor(agentId: string): string | undefined {
-    const row = db.prepare('SELECT color FROM agents WHERE id = ?').get(agentId) as any;
+    const row = this.db.prepare('SELECT color FROM agents WHERE id = ?').get(agentId) as any;
     return row?.color;
   }
 
   // Helper to get lastSeen timestamp
   getLastSeen(agentId: string): number | undefined {
-    const row = db.prepare('SELECT lastSeen FROM agents WHERE id = ?').get(agentId) as any;
+    const row = this.db.prepare('SELECT lastSeen FROM agents WHERE id = ?').get(agentId) as any;
     return row?.lastSeen;
   }
 }
