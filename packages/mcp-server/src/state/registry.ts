@@ -250,6 +250,23 @@ export class AgentRegistry {
   }
 
   /**
+   * Deletes an agent from the registry and removes all their aliases.
+   * 
+   * @param agentId - The ID of the agent to delete.
+   * @returns True if the agent was deleted, false if not found.
+   */
+  delete(agentId: string): boolean {
+    const result = db.prepare('DELETE FROM agents WHERE id = ?').run(agentId);
+    if (result.changes > 0) {
+      // Also remove their aliases
+      db.prepare('DELETE FROM aliases WHERE agentId = ?').run(agentId);
+      console.log(`[Registry] Deleted agent: ${agentId}`);
+      return true;
+    }
+    return false;
+  }
+
+  /**
    * Removes offline agents generally, but preserves seeded configurations.
    */
   cleanup(intervalMs: number, activeAgentIds: Set<string>): void {

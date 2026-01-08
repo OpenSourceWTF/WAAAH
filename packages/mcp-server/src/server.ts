@@ -389,15 +389,48 @@ app.post('/admin/queue/clear', (req, res) => {
   res.json({ success: true, message: 'Queue cleared' });
 });
 
-// Evict an agent
+// Evict an agent - full eviction flow
 app.post('/admin/evict', (req, res) => {
   const { agentId, reason, action } = req.body;
   if (!agentId || !reason) {
     res.status(400).json({ error: 'Missing agentId or reason' });
     return;
   }
-  queue.queueEviction(agentId, reason, action || 'RESTART');
-  res.json({ success: true, message: `Eviction queued for ${agentId}` });
+
+  const evictionAction = action || 'SHUTDOWN';
+  const results: string[] = [];
+
+  // 1. Queue eviction signal (agent will receive on next wait_for_prompt)
+  queue.queueEviction(agentId, reason, evictionAction);
+  results.push('Eviction signal queued');
+
+  // 2. Requeue any tasks assigned to this agent
+  const assignedTasks = queue.getAssignedTasksForAgent(agentId);
+  for (const task of assignedTasks) {
+    queue.forceRetry(task.id);
+    results.push(`Task ${task.id} requeued`);
+  }
+
+  // 3. Delete agent from registry (and their aliases)
+  const deleted = registry.delete(agentId);
+  if (deleted) {
+    results.push('Agent removed from registry');
+  } else {
+    results.push('Agent not found in registry (may already be removed)');
+  }
+
+  // Log activity
+  emitActivity('AGENT', `Agent ${agentId} evicted: ${reason}`, {
+    agentId,
+    action: evictionAction,
+    tasksRequeued: assignedTasks.length
+  });
+
+  res.json({
+    success: true,
+    message: `Agent ${agentId} evicted`,
+    details: results
+  });
 });
 
 // Get all agents with their connection status (full metadata for Dashboard)
