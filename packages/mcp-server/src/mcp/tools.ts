@@ -148,6 +148,15 @@ export class ToolHandler {
         };
       }
 
+      // Check if it's a System Prompt (workflow update, config change, etc.)
+      if ('controlSignal' in result && result.controlSignal === 'SYSTEM_PROMPT') {
+        return {
+          content: [{
+            type: 'text', text: JSON.stringify(result)
+          }]
+        };
+      }
+
       // It's a Task
       const task = result as any; // Cast to Task
       return {
@@ -743,6 +752,65 @@ export class ToolHandler {
 
       return {
         content: [{ type: 'text', text: 'Progress recorded' }]
+      };
+    } catch (e) { return this.handleError(e); }
+  }
+
+  /**
+   * Broadcasts a system prompt to agents.
+   * Used for workflow updates, eviction notices, config changes, etc.
+   * 
+   * @param args - The arguments for broadcast_system_prompt tool (broadcastSystemPromptSchema).
+   * @returns MCP Tool content confirming broadcast.
+   */
+  async broadcast_system_prompt(args: unknown) {
+    try {
+      const { broadcastSystemPromptSchema } = await import('@opensourcewtf/waaah-types');
+      const params = broadcastSystemPromptSchema.parse(args);
+
+      const targetAgents: string[] = [];
+
+      if (params.broadcast) {
+        // Send to all agents
+        const allAgents = this.registry.getAll();
+        targetAgents.push(...allAgents.map((a: { id: string }) => a.id));
+      } else if (params.targetRole) {
+        // Send to all agents with the specified role
+        const roleAgents = this.registry.getAll().filter((a: { role: string }) => a.role === params.targetRole);
+        targetAgents.push(...roleAgents.map((a: { id: string }) => a.id));
+      } else if (params.targetAgentId) {
+        // Send to specific agent
+        targetAgents.push(params.targetAgentId);
+      }
+
+      if (targetAgents.length === 0) {
+        return {
+          content: [{ type: 'text', text: JSON.stringify({ success: false, error: 'No agents matched the target criteria' }) }]
+        };
+      }
+
+      // Queue system prompts for each target
+      for (const agentId of targetAgents) {
+        this.queue.queueSystemPrompt(
+          agentId,
+          params.promptType,
+          params.message,
+          params.payload,
+          params.priority
+        );
+      }
+
+      console.log(`[Tool] System prompt broadcast to ${targetAgents.length} agents: ${params.promptType}`);
+
+      return {
+        content: [{
+          type: 'text', text: JSON.stringify({
+            success: true,
+            promptType: params.promptType,
+            targetCount: targetAgents.length,
+            targets: targetAgents
+          })
+        }]
       };
     } catch (e) { return this.handleError(e); }
   }

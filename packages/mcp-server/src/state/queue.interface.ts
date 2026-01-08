@@ -2,7 +2,7 @@
  * TaskQueue Interface - Defines the public API of the TaskQueue.
  * This interface enables easier testing and potential future decomposition.
  */
-import { Task, TaskStatus, AgentRole, EvictionSignal } from '@opensourcewtf/waaah-types';
+import { Task, TaskStatus, AgentRole, EvictionSignal, SystemPrompt } from '@opensourcewtf/waaah-types';
 
 /**
  * Result of task acknowledgment
@@ -33,8 +33,9 @@ export interface HistoryOptions {
 
 /**
  * Task assignment result from waitForTask
+ * Can be: Task, EvictionSignal, SystemPrompt, or null (timeout)
  */
-export type WaitResult = Task | EvictionSignal | null;
+export type WaitResult = Task | EvictionSignal | SystemPrompt | null;
 
 /**
  * Interface for the TaskQueue - the core task orchestration component.
