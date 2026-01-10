@@ -178,21 +178,30 @@ When user types "done" or agent determines spec is complete:
    
    Assign these tasks? (yes/no)"
 
-3. If confirmed, for each task:
-   assign_task({
-     targetAgentId: "orchestrator-agent",
-     prompt: "[Full task description with spec context]",
-     context: {
-       specPath: "[saved spec path]",
-       taskNumber: N,
-       totalTasks: M
-     },
-     priority: "normal"
-   })
+3. If confirmed, issue **ALL** tasks to the queue with dependency linking:
+   
+   a. **Capture IDs:**
+      - Iterate through the task list.
+      - For each task, call `assign_task` and capture the returned `taskId`.
+   
+   b. **Link Dependencies:**
+      - If Task B depends on Task A, ensure Task A is assigned *before* Task B.
+      - Pass `dependencies: ["<taskId_of_A>"]` when assigning Task B.
+      
+   c. **Example Call:**
+      ```javascript
+      // Task 1
+      const t1 = assign_task({ prompt: "Build Core..." });
+      // Task 2 (depends on T1)
+      const t2 = assign_task({ 
+        prompt: "Build UI...", 
+        dependencies: [t1.taskId] 
+      });
+      ```
 
 4. Report completion:
    "✅ Spec saved to: [path]
-   ✅ [N] tasks assigned to orchestrator
+   ✅ [N] tasks assigned to queue (linked via dependencies)
    
    Monitor progress in the Dashboard."
 ```

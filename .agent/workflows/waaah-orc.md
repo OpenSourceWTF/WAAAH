@@ -171,36 +171,54 @@ LOOP (max 10x):
 Add TSDoc/JSDoc to all exports: `@param`, `@returns`, `@throws`, `@example`
 
 ### 2.8 Commit and Submit for Review
-**REQUIRED steps before submitting:**
+
+**⚠️ MANDATORY: Diff capture is REQUIRED. Reviews without diffs will be REJECTED.**
+
+**Step 1: Commit all changes**
 ```bash
-# 1. Stage and commit all changes
 git add -A
 git commit -m "feat(scope): description
 
 Closes T-{taskNumber}"
 git push origin feature-{taskId}
+```
 
-# 2. Capture metadata for historical record
+**Step 2: Capture artifacts (DO NOT SKIP)**
+```bash
+# These MUST be captured and included in send_response
 BRANCH=$(git branch --show-current)
 COMMIT=$(git rev-parse HEAD)
 DIFF=$(git diff main...HEAD)
-FILES=$(git diff --name-only main...HEAD | tr '\n' ',')
+FILES=$(git diff --name-only main...HEAD)
 ```
 
-**3. Submit with full artifacts:**
+**Step 3: Verify diff is non-empty**
+```bash
+# If DIFF is empty, something is wrong - check your commits
+if [ -z "$DIFF" ]; then
+  echo "ERROR: No diff detected. Ensure changes are committed."
+  exit 1
+fi
 ```
+
+**Step 4: Submit with captured values (use ACTUAL values, not placeholders)**
+```javascript
 send_response({ 
-  taskId, 
+  taskId: "<taskId>",
   status: "IN_REVIEW", 
-  message: "feat: description of changes",
+  message: "feat: <description of changes>",
   artifacts: {
-    branch: "<branch name>",
-    commit: "<commit sha>",
-    diff: "<full diff content>",
-    files: ["list", "of", "changed", "files"]
+    branch: BRANCH,           // e.g., "feature-task-123-abc"
+    commit: COMMIT,           // e.g., "a1b2c3d4..."
+    diff: DIFF,               // FULL diff content (can be large)
+    files: FILES.split('\n')  // Array of changed file paths
   }
 })
 ```
+
+**❌ WRONG:** `artifacts: { diff: "<placeholder>" }`  
+**✅ RIGHT:** `artifacts: { diff: "actual diff content here..." }`
+
 → Loop to MAIN LOOP
 
 ---
