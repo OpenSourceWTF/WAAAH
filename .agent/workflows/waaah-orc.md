@@ -48,7 +48,7 @@ description: Orchestrator agent lifecycle - plan/build/verify/merge
 | `wait_for_prompt` | Main loop wait |
 | `ack_task` | After task received |
 | `get_task_context` | Get task details |
-| `update_progress` | Every 2-3 min + after each criterion |
+| `update_progress` | Every 1 min + after each criterion |
 | `block_task` | When stuck (3+ failures, ambiguity) |
 | `send_response(IN_REVIEW)` | Work complete, request review |
 | `send_response(COMPLETED)` | **After merge only** |
@@ -127,7 +127,7 @@ cd $WORKTREE && pnpm install
 FOR each criterion:
   1. Write test → should fail
   2. Implement → should pass
-  3. update_progress every 2-3 min (REQUIRED heartbeat)
+  3. update_progress every 1 min (REQUIRED heartbeat)
 ```
 
 ### 2.3 Process Feedback (for returning tasks)
@@ -170,9 +170,35 @@ LOOP (max 10x):
 ### 2.7 Documentation
 Add TSDoc/JSDoc to all exports: `@param`, `@returns`, `@throws`, `@example`
 
-### 2.8 Submit for Review
+### 2.8 Commit Changes
+**REQUIRED before submitting for review** - ensures diff is visible in review UI:
+```bash
+git add -A
+git commit -m "feat(scope): description
+
+Closes T-{taskNumber}"
+git push origin feature-{taskId}
 ```
-send_response({ taskId, status: "IN_REVIEW", message: "feat: ...", artifacts: ["diffs.json"] })
+
+### 2.9 Capture Diff for Historical Record
+**REQUIRED** - Store diff so it persists after branch deletion:
+```bash
+# Capture the diff
+DIFF=$(git diff main...HEAD)
+```
+
+### 2.10 Submit for Review
+Include the captured diff in the response for persistence:
+```
+send_response({ 
+  taskId, 
+  status: "IN_REVIEW", 
+  message: "feat: description of changes",
+  artifacts: {
+    diff: "<captured diff content>",
+    files: ["list", "of", "changed", "files"]
+  }
+})
 → Loop to MAIN LOOP
 ```
 

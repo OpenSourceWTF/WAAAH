@@ -1,7 +1,7 @@
 import React, { useMemo, useState, useCallback, useEffect } from 'react';
 import { Card, CardHeader, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
-import { Clock, User } from "lucide-react";
+import { Clock, User, Bell } from "lucide-react";
 
 // Import from modular components
 import type { Task } from './components/kanban';
@@ -55,6 +55,9 @@ export const KanbanBoard = React.memo(function KanbanBoard({
   const [rejectFeedback, setRejectFeedback] = useState('');
   const [rejectingTaskId, setRejectingTaskId] = useState<string | null>(null);
 
+  // Track last seen message count per task (for "new updates" indicator)
+  const [lastSeenCounts, setLastSeenCounts] = useState<Record<string, number>>({});
+
   // Keep expanded task data fresh during polling
   useEffect(() => {
     if (expandedTask) {
@@ -101,8 +104,13 @@ export const KanbanBoard = React.memo(function KanbanBoard({
   }, []);
 
   const handleCloseExpanded = useCallback(() => {
+    // Mark all agent messages as seen when closing
+    if (expandedTask) {
+      const agentMessageCount = expandedTask.messages?.filter(m => m.role === 'agent').length ?? 0;
+      setLastSeenCounts(prev => ({ ...prev, [expandedTask.id]: agentMessageCount }));
+    }
     setExpandedTask(null);
-  }, []);
+  }, [expandedTask]);
 
 
 
@@ -177,6 +185,9 @@ export const KanbanBoard = React.memo(function KanbanBoard({
           <div className="flex-1 space-y-2 overflow-y-auto p-2 bg-black/30">
             {columns[col.id].map(task => {
               const unreadCount = task.messages?.filter(m => m.role === 'user' && m.isRead === false).length ?? 0;
+              const agentMessageCount = task.messages?.filter(m => m.role === 'agent').length ?? 0;
+              const lastSeenCount = lastSeenCounts[task.id] ?? 0;
+              const hasNewUpdates = agentMessageCount > lastSeenCount;
               const progressUpdates = task.messages?.filter(m => m.role === 'agent' && m.metadata && (m.metadata as Record<string, unknown>).percentage !== undefined) ?? [];
               const latestProgress = progressUpdates.length > 0 ? progressUpdates[progressUpdates.length - 1] : null;
               const percentage = latestProgress ? ((latestProgress.metadata as Record<string, unknown>)?.percentage as number) || 0 : 0;
@@ -189,12 +200,19 @@ export const KanbanBoard = React.memo(function KanbanBoard({
                   onClick={() => handleCardClick(task)}
                 >
                   <CardHeader className="p-3 pb-2 space-y-1">
-                    {/* Row 1: Status + NEW badge */}
+                    {/* Row 1: Status + badges */}
                     <div className="flex items-center justify-between">
                       <Badge className={getStatusBadgeClass(task.status)}>{task.status}</Badge>
-                      {unreadCount > 0 && (
-                        <Badge className="bg-amber-500 text-white text-[10px] px-1.5 py-0.5">{unreadCount} PENDING</Badge>
-                      )}
+                      <div className="flex items-center gap-1">
+                        {hasNewUpdates && (
+                          <Badge className="bg-cyan-500 text-white text-[10px] px-1.5 py-0.5 flex items-center gap-0.5 animate-pulse">
+                            <Bell className="h-2.5 w-2.5" /> Updates
+                          </Badge>
+                        )}
+                        {unreadCount > 0 && (
+                          <Badge className="bg-amber-500 text-white text-[10px] px-1.5 py-0.5">{unreadCount} Pending</Badge>
+                        )}
+                      </div>
                     </div>
                     {/* Row 2: Agent (if assigned) */}
                     {task.assignedTo && (

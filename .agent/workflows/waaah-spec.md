@@ -163,39 +163,37 @@ When user types "done" or agent determines spec is complete:
 
 ## PHASE 3: TASK GENERATION & ASSIGNMENT
 
+**Default behavior: Auto-assign ALL tasks. User can say "implement directly" to skip queue.**
+
 ```
 1. Generate task breakdown from spec:
    - Group by component/feature area
    - Order by dependencies
    - Estimate complexity (S/M/L)
 
-2. Display task list for confirmation:
-   "## Generated Tasks:
-   
-   1. [Task 1] - [complexity] - [dependencies]
-   2. [Task 2] - [complexity] - [dependencies]
-   ...
-   
-   Assign these tasks? (yes/no)"
+2. Save tasks.md alongside spec.md
 
-3. If confirmed, for each task:
-   assign_task({
-     targetAgentId: "orchestrator-agent",
-     prompt: "[Full task description with spec context]",
-     context: {
-       specPath: "[saved spec path]",
-       taskNumber: N,
-       totalTasks: M
-     },
-     priority: "normal"
-   })
+3. Auto-assign ALL tasks immediately:
+   FOR each task in tasks:
+     assign_task({
+       prompt: "[Full task description with spec context]",
+       context: {
+         specPath: "[saved spec path]",
+         taskNumber: N,
+         totalTasks: total
+       },
+       priority: "high" | "normal" based on dependencies
+     })
 
 4. Report completion:
    "✅ Spec saved to: [path]
-   ✅ [N] tasks assigned to orchestrator
+   ✅ Tasks saved to: [path]/tasks.md
+   ✅ All [N] tasks assigned to queue
    
    Monitor progress in the Dashboard."
 ```
+
+**If user says "implement directly":** Skip task queue, implement inline.
 
 ---
 
