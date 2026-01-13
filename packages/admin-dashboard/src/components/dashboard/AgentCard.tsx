@@ -1,6 +1,7 @@
 import React from 'react';
 import { Button } from '@/components/ui/button';
 import { Clock, Pin, Cpu, Power, ChevronDown, ChevronUp } from 'lucide-react';
+import { getAgentStatusColors } from '@/lib/statusColors';
 
 export interface Agent {
   id: string;
@@ -48,13 +49,7 @@ export function AgentCard({
   const currentTask = agent.currentTasks && agent.currentTasks.length > 0
     ? agent.currentTasks[agent.currentTasks.length - 1] : null;
 
-  const statusColorClass = agent.status === 'PROCESSING' ? 'text-cyan-400' :
-    agent.status === 'WAITING' ? 'text-green-500' :
-      agent.status === 'OFFLINE' ? 'text-gray-500' : 'text-yellow-500';
-
-  const stripeClass = agent.status === 'PROCESSING' ? 'bg-cyan-400 animate-pulse' :
-    agent.status === 'WAITING' ? 'bg-green-500' :
-      agent.status === 'OFFLINE' ? 'bg-gray-600' : 'bg-yellow-500';
+  const statusColors = getAgentStatusColors(agent.status);
 
   return (
     <div
@@ -65,21 +60,21 @@ export function AgentCard({
     >
       {/* Card with left status stripe */}
       <div className="flex">
-        <div className={`w-1 shrink-0 ${stripeClass}`} />
-        <div className="flex-1 p-2 min-w-0">
+        <div className={`w-1 shrink-0 ${statusColors.stripe}`} />
+        <div className="flex-1 p-1.5 min-w-0">
           {/* Row 1: Initials + Name + Chevron */}
-          <div className="flex items-center gap-2">
-            <span className="text-xs font-bold text-primary/70 shrink-0">{getInitials(agent)}</span>
-            <span className="font-bold text-sm text-primary truncate flex-1">{agent.displayName || agent.id}</span>
-            {isPinned && <Pin className="h-3 w-3 text-primary shrink-0" />}
-            {isExpanded ? <ChevronUp className="h-4 w-4 text-primary shrink-0" /> : <ChevronDown className="h-4 w-4 text-primary/50 shrink-0" />}
+          <div className="flex items-center gap-1.5">
+            <span className="text-[10px] font-bold text-primary/70 shrink-0">{getInitials(agent)}</span>
+            <span className="font-bold text-xs text-primary truncate flex-1">{agent.displayName || agent.id}</span>
+            {isPinned && <Pin className="h-2.5 w-2.5 text-primary shrink-0" />}
+            {isExpanded ? <ChevronUp className="h-3 w-3 text-primary shrink-0" /> : <ChevronDown className="h-3 w-3 text-primary/50 shrink-0" />}
           </div>
 
           {/* Row 2: Role + Source + Status + Time */}
-          <div className="flex items-center gap-2 mt-1 text-[10px]">
+          <div className="flex items-center gap-1.5 mt-0.5 text-[9px]">
             {agent.role && <span className="text-primary/50 font-mono">[{agent.role}]</span>}
             {getSourceBadge(agent.source)}
-            <span className={`font-bold ${statusColorClass}`}>{agent.status}</span>
+            <span className={`font-bold ${statusColors.text}`}>{agent.status}</span>
             <span className="text-primary/40 ml-auto">{getRelativeTime(agent.lastSeen)}</span>
           </div>
         </div>

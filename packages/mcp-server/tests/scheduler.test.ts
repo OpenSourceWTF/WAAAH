@@ -22,7 +22,9 @@ function createMockQueue(): ISchedulerQueue {
     getByStatuses: vi.fn().mockReturnValue([]),
     getBusyAgentIds: vi.fn().mockReturnValue([]),
     getAssignedTasksForAgent: vi.fn().mockReturnValue([]),
-    getAgentLastSeen: vi.fn().mockReturnValue(Date.now())
+    getAgentLastSeen: vi.fn().mockReturnValue(Date.now()),
+    getTaskLastProgress: vi.fn().mockReturnValue(undefined),
+    touchTask: vi.fn()
   };
 }
 
@@ -78,7 +80,7 @@ describe('HybridScheduler', () => {
 
       expect(mockQueue.getPendingAcks).toHaveBeenCalled();
       expect(mockQueue.getByStatuses).toHaveBeenCalled();
-      expect(mockQueue.getBusyAgentIds).toHaveBeenCalled();
+      // rebalanceStaleTasks checks IN_PROGRESS/ASSIGNED tasks directly
     });
 
     it('handles errors gracefully', () => {
@@ -204,31 +206,40 @@ describe('HybridScheduler', () => {
     });
   });
 
-  describe('rebalanceOrphanedTasks', () => {
-    it('requeues tasks from offline agents', () => {
-      const offlineAgentId = 'offline-agent';
-      const task = createTask('orphan-1', 'ASSIGNED');
+  describe('rebalanceStaleTasks', () => {
+    it('requeues tasks with no activity for 30+ minutes', () => {
+      const staleTime = Date.now() - (31 * 60 * 1000); // 31 min ago
+      const staleTask = createTask('stale-1', 'IN_PROGRESS', { createdAt: staleTime });
 
-      (mockQueue.getBusyAgentIds as any).mockReturnValue([offlineAgentId]);
-      (mockQueue.getAgentLastSeen as any).mockReturnValue(Date.now() - 360000); // 6 min ago (> 5 min timeout)
-      (mockQueue.getAssignedTasksForAgent as any).mockReturnValue([task]);
+      // getByStatuses now called for staleness check
+      (mockQueue.getByStatuses as any).mockImplementation((statuses: TaskStatus[]) => {
+        if (statuses.includes('IN_PROGRESS') || statuses.includes('ASSIGNED')) {
+          return [staleTask];
+        }
+        return [];
+      });
+      (mockQueue.getTaskLastProgress as any).mockReturnValue(undefined); // No progress recorded
 
       scheduler.runCycle();
 
-      expect(mockQueue.forceRetry).toHaveBeenCalledWith('orphan-1');
+      expect(mockQueue.forceRetry).toHaveBeenCalledWith('stale-1');
     });
 
-    it('does not rebalance tasks from online agents', () => {
-      const onlineAgentId = 'online-agent';
-      const task = createTask('active-1', 'ASSIGNED');
+    it('does not requeue tasks with recent activity', () => {
+      const recentProgress = Date.now() - (5 * 60 * 1000); // 5 min ago
+      const activeTask = createTask('active-1', 'IN_PROGRESS');
 
-      (mockQueue.getBusyAgentIds as any).mockReturnValue([onlineAgentId]);
-      (mockQueue.getAgentLastSeen as any).mockReturnValue(Date.now() - 5000); // 5s ago (recent)
-      (mockQueue.getAssignedTasksForAgent as any).mockReturnValue([task]);
+      (mockQueue.getByStatuses as any).mockImplementation((statuses: TaskStatus[]) => {
+        if (statuses.includes('IN_PROGRESS') || statuses.includes('ASSIGNED')) {
+          return [activeTask];
+        }
+        return [];
+      });
+      (mockQueue.getTaskLastProgress as any).mockReturnValue(recentProgress);
 
       scheduler.runCycle();
 
-      // forceRetry should only be called for stuck PENDING_ACK, not for this task
+      // forceRetry should only be called for stuck PENDING_ACK, not for active tasks
       expect(mockQueue.forceRetry).not.toHaveBeenCalledWith('active-1');
     });
   });

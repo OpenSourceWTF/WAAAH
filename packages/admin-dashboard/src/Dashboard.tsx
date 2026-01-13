@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useState, useRef } from 'react';
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { useToast } from "@/components/ui/ToastProvider";
@@ -23,6 +23,16 @@ export function Dashboard() {
 
   // Task creation form visibility
   const [showTaskForm, setShowTaskForm] = useState(false);
+
+  // Scroll-hiding header state
+  const [headerVisible, setHeaderVisible] = useState(true);
+  const lastScrollY = useRef(0);
+
+  const handleMainScroll = useCallback((e: React.UIEvent<HTMLDivElement>) => {
+    const currentY = e.currentTarget.scrollTop;
+    setHeaderVisible(currentY <= 0 || currentY < lastScrollY.current);
+    lastScrollY.current = currentY;
+  }, []);
 
   // Use custom hooks for data fetching with deduplication (prevents animation interruption)
   const {
@@ -250,32 +260,31 @@ export function Dashboard() {
 
   return (
     <div className="flex flex-col h-screen bg-background text-primary uppercase font-mono tracking-wider">
-      {/* 1. Header (Sticky Top) */}
-      <header className="flex-none flex items-center justify-between px-8 py-6 border-b-2 border-primary bg-background z-10 sticky top-0 shadow-[0_0_15px_hsl(var(--glow)/0.3)]">
-        <div className="flex items-center gap-4">
-          <div className="bg-primary text-primary-foreground p-2 font-bold text-2xl animate-pulse">
-            <Skull className="h-8 w-8" />
+      {/* 1. Header (Sticky Top - hides on scroll) */}
+      <header className={`flex-none flex items-center justify-between px-4 py-2 border-b-2 border-primary bg-background z-10 sticky top-0 shadow-[0_0_15px_hsl(var(--glow)/0.3)] transition-all duration-300 ${headerVisible ? 'translate-y-0 opacity-100' : '-translate-y-full opacity-0 pointer-events-none'}`}>
+        <div className="flex items-center gap-3">
+          <div className="bg-primary text-primary-foreground p-1.5 font-bold text-xl animate-pulse">
+            <Skull className="h-5 w-5" />
           </div>
           <div>
-            <h1 className="text-3xl font-black tracking-widest text-shadow-neon text-foreground">{t('APP_TITLE')}</h1>
-
-            <p className="text-xs text-primary/70">{t('APP_SUBTITLE')}</p>
+            <h1 className="text-xl font-black tracking-widest text-shadow-neon text-foreground">{t('APP_TITLE')}</h1>
+            <p className="text-[10px] text-primary/70">{t('APP_SUBTITLE')}</p>
           </div>
         </div>
 
-        {/* Stats moved to Header */}
-        <div className="flex items-center gap-8 mx-4">
-          <div>
-            <span className="text-primary/70 text-xs font-bold mr-2 uppercase">{t('AGENTS_TITLE')}:</span>
-            <span className="font-bold text-xl">{agents.filter(a => a.status === 'PROCESSING').length} / {agents.length}</span>
+        {/* Stats - Compact */}
+        <div className="flex items-center gap-4 mx-2 text-sm">
+          <div className="flex items-center gap-1">
+            <span className="text-primary/60 text-[10px] font-bold uppercase">{t('AGENTS_TITLE')}:</span>
+            <span className="font-bold">{agents.filter(a => a.status === 'PROCESSING').length}/{agents.length}</span>
           </div>
-          <div>
-            <span className="text-primary/70 text-xs font-bold mr-2 uppercase">{t('TASKS_TITLE')}:</span>
-            <span className="font-bold text-xl">{activeTasks.length}</span>
+          <div className="flex items-center gap-1">
+            <span className="text-primary/60 text-[10px] font-bold uppercase">{t('TASKS_TITLE')}:</span>
+            <span className="font-bold">{activeTasks.length}</span>
           </div>
-          <div>
-            <span className="text-primary/70 text-xs font-bold mr-2 uppercase">COMPLETED:</span>
-            <span className="font-bold text-xl">{stats.completed}</span>
+          <div className="flex items-center gap-1">
+            <span className="text-primary/60 text-[10px] font-bold uppercase">DONE:</span>
+            <span className="font-bold">{stats.completed}</span>
           </div>
         </div>
 
@@ -324,13 +333,13 @@ export function Dashboard() {
       </header>
 
       {/* 2. Main Content Area (Flex Row) */}
-      <div className="flex-1 flex overflow-hidden min-w-0">
+      <div className="flex-1 flex overflow-hidden min-w-0" onScroll={handleMainScroll}>
 
         {/* Left: Main Tabs Area (Scrollable within tabs) */}
-        <div className="flex-1 overflow-hidden p-4 flex flex-col bg-background min-w-0">
+        <div className="flex-1 overflow-hidden p-2 flex flex-col bg-background min-w-0">
 
           {/* KanbanBoard - Primary View (tabs removed) */}
-          <div className="flex-1 min-h-0 overflow-hidden pt-4">
+          <div className="flex-1 min-h-0 overflow-hidden pt-2">
             <KanbanBoard
               tasks={activeTasks}
               completedTasks={recentCompleted}

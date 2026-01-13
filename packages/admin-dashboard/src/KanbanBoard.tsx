@@ -5,7 +5,8 @@ import { Clock, User, Loader2 } from "lucide-react";
 
 // Import from modular components
 import type { Task } from './components/kanban';
-import { COLUMNS, getStatusBadgeClass, getTaskDuration, formatTaskTitle, formatDate, formatStatusLabel } from './components/kanban';
+import { COLUMNS, getTaskDuration, formatTaskTitle, formatDate } from './components/kanban';
+import { getStatusBadgeClass, formatStatusLabel } from '@/lib/statusColors';
 import { ExpandedCardView } from './components/kanban/ExpandedCardView';
 
 interface KanbanBoardProps {
@@ -237,14 +238,14 @@ export const KanbanBoard = React.memo(function KanbanBoard({
 
       {/* Kanban Columns */}
       {COLUMNS.map(col => (
-        <div key={col.id} className="flex-1 min-w-[180px] flex flex-col border-2 border-primary/30">
+        <div key={col.id} className="flex-1 min-w-[150px] flex flex-col border-2 border-primary/30">
           {/* Column Header - lighter */}
-          <div className="flex items-center justify-between p-3 pb-2 border-b-2 border-primary/30 bg-card/80">
-            <h3 className="font-bold text-sm text-primary">{col.label}</h3>
-            <Badge variant="outline" className="text-xs border-primary/50">{columns[col.id].length}</Badge>
+          <div className="flex items-center justify-between p-2 border-b-2 border-primary/30 bg-card/80">
+            <h3 className="font-bold text-xs text-primary">{col.label}</h3>
+            <Badge variant="outline" className="text-[10px] px-1.5 py-0 border-primary/50">{columns[col.id].length}</Badge>
           </div>
           {/* Column Body - darker */}
-          <div className="flex-1 space-y-2 overflow-y-auto p-2 bg-black/30">
+          <div className="flex-1 space-y-1.5 overflow-y-auto p-1.5 bg-black/30">
             {columns[col.id].map(task => {
               const unreadCount = task.messages?.filter(m => m.role === 'user' && m.isRead === false).length ?? 0;
               const progressUpdates = task.messages?.filter(m => m.role === 'agent' && m.metadata && (m.metadata as Record<string, unknown>).percentage !== undefined) ?? [];
@@ -255,10 +256,10 @@ export const KanbanBoard = React.memo(function KanbanBoard({
               return (
                 <Card
                   key={task.id}
-                  className="cursor-pointer hover:border-primary/50 transition-all duration-200 bg-card/80 hover:bg-card border-2 border-primary/20 hover:shadow-lg hover:shadow-primary/10 rounded-none"
+                  className="cursor-pointer hover:border-primary/50 transition-all duration-200 bg-card/80 hover:bg-card border border-primary/20 hover:shadow-lg hover:shadow-primary/10 rounded-none"
                   onClick={() => handleCardClick(task)}
                 >
-                  <CardHeader className="p-3 pb-2 space-y-1">
+                  <CardHeader className="p-2 pb-1 space-y-0.5">
                     {/* Row 1: Status + BLOCKED/NEW badge + Source badge */}
                     <div className="flex items-center justify-between">
                       <div className="flex items-center gap-1">
@@ -288,8 +289,8 @@ export const KanbanBoard = React.memo(function KanbanBoard({
                       </div>
                     )}
                   </CardHeader>
-                  <CardContent className="p-3 pt-0 space-y-2">
-                    <p className="text-sm font-medium line-clamp-2 leading-tight">{formatTaskTitle(task)}</p>
+                  <CardContent className="p-2 pt-0 space-y-1">
+                    <p className="text-xs font-medium line-clamp-2 leading-tight">{formatTaskTitle(task)}</p>
 
                     {/* Progress Bar */}
                     {(latestProgress || isTerminal) && (
@@ -377,6 +378,6 @@ export const KanbanBoard = React.memo(function KanbanBoard({
           </div>
         </div>
       ))}
-    </div>
+    </div >
   );
 }, arePropsEqual);

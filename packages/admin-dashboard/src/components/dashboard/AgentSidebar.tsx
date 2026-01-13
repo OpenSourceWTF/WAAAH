@@ -41,16 +41,16 @@ export function AgentSidebar({ agents, getRelativeTime, getStatusBadgeClass, onE
 
   return (
     <div
-      className={`border-l-2 border-primary bg-card flex flex-col h-full transition-all duration-300 ${isExpanded ? 'w-80' : 'w-14'}`}
+      className={`border-l-2 border-primary bg-card flex flex-col h-full transition-all duration-300 ${isExpanded ? 'w-72' : 'w-12'}`}
       onMouseEnter={() => setIsSidebarExpanded(true)}
       onMouseLeave={() => { if (!isSidebarPinned) setIsSidebarExpanded(false); }}
     >
       {/* Header */}
-      <div className="flex-shrink-0 flex items-center justify-between p-2 border-b border-primary/30 bg-primary/10">
+      <div className="flex-shrink-0 flex items-center justify-between p-1.5 border-b border-primary/30 bg-primary/10">
         {isExpanded && (
-          <h2 className="text-sm font-black tracking-widest text-primary flex items-center gap-2">
+          <h2 className="text-xs font-black tracking-widest text-primary flex items-center gap-1.5">
             {t('AGENTS_TITLE')}
-            <span className="text-xs bg-primary text-primary-foreground px-2 py-0.5 rounded-sm">{agents.length}</span>
+            <span className="text-[10px] bg-primary text-primary-foreground px-1.5 py-0 rounded-sm">{agents.length}</span>
           </h2>
         )}
         <button
@@ -89,8 +89,8 @@ export function AgentSidebar({ agents, getRelativeTime, getStatusBadgeClass, onE
 
       {/* Expanded View: Cards */}
       {isExpanded && (
-        <div className="flex-1 overflow-y-auto scrollbar-none p-3">
-          <div className="space-y-2">
+        <div className="flex-1 overflow-y-auto scrollbar-none p-2">
+          <div className="space-y-1.5">
             {agents.length === 0 && (
               <div className="w-full p-3 border-2 border-dashed border-primary/30 rounded-sm flex items-center justify-center">
                 <span className="text-primary/30 text-sm">NO AGENTS</span>

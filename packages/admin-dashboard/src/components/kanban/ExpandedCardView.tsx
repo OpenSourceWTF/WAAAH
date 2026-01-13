@@ -5,7 +5,8 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { X, Clock, User, FileText, Settings, CheckCircle, RefreshCw, XCircle, ChevronDown, RotateCcw } from "lucide-react";
 import { DiffViewer } from "@/components/DiffViewer";
 import type { Task } from './types';
-import { getStatusBadgeClass, getTaskDuration, formatTaskTitle, getProgressUpdates } from './utils';
+import { getTaskDuration, formatTaskTitle, getProgressUpdates } from './utils';
+import { getStatusBadgeClass } from '@/lib/statusColors';
 import { ImagePreviewModal } from './ImagePreviewModal';
 import { MessageThread } from './MessageThread';
 import { ContextTab } from './ContextTab';
@@ -100,12 +101,12 @@ export const ExpandedCardView: React.FC<ExpandedCardViewProps> = ({
       onClick={(e) => e.stopPropagation()}
     >
       {/* Header */}
-      <div className="flex items-center justify-between p-4 border-b-2 border-primary/30 bg-primary/10 flex-shrink-0">
-        <div className="flex items-center gap-3">
-          <Badge className={getStatusBadgeClass(task.status)}>{task.status}</Badge>
-          <span className="font-mono text-xs text-primary/70">{task.id}</span>
-        </div>
+      <div className="flex items-center justify-between p-3 border-b-2 border-primary/30 bg-primary/10 flex-shrink-0">
         <div className="flex items-center gap-2">
+          <Badge className={getStatusBadgeClass(task.status)}>{task.status}</Badge>
+          <span className="font-mono text-[10px] text-primary/70">{task.id}</span>
+        </div>
+        <div className="flex items-center gap-1.5">
           {task.assignedTo && (
             <Badge variant="outline" className="text-xs border-primary/50">
               <User className="h-3 w-3 mr-1" />
@@ -162,8 +163,8 @@ export const ExpandedCardView: React.FC<ExpandedCardViewProps> = ({
 
       {/* Progress Bar */}
       {latestProgress && (
-        <div className="px-4 py-2 bg-primary/5 border-b border-primary/20 flex-shrink-0">
-          <div className="flex items-center justify-between text-xs mb-1">
+        <div className="px-3 py-1.5 bg-primary/5 border-b border-primary/20 flex-shrink-0">
+          <div className="flex items-center justify-between text-[10px] mb-0.5">
             <span className="text-primary/70">
               {['COMPLETED', 'FAILED', 'CANCELLED'].includes(task.status)
                 ? (task.status === 'COMPLETED' ? 'Complete' : task.status)

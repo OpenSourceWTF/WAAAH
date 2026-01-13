@@ -21,6 +21,36 @@ const AGENT_ID = process.env.AGENT_ID || 'unknown-agent';
 const AGENT_ROLE = process.env.AGENT_ROLE || 'developer';
 const WAAAH_API_KEY = process.env.WAAAH_API_KEY;
 
+// Track server availability
+let serverAvailable = false;
+let lastHealthCheck = 0;
+const HEALTH_CHECK_INTERVAL_MS = 30_000; // Re-check every 30s
+
+/**
+ * Check if the WAAAH backend server is reachable.
+ * Non-blocking - returns false on any error.
+ */
+async function checkServerHealth(): Promise<boolean> {
+  try {
+    const response = await axios.get(`${SERVER_URL}/health`, { timeout: 5000 });
+    return response.status === 200 && response.data?.status === 'ok';
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Get server availability, with periodic re-checking.
+ */
+async function isServerAvailable(): Promise<boolean> {
+  const now = Date.now();
+  if (now - lastHealthCheck > HEALTH_CHECK_INTERVAL_MS) {
+    serverAvailable = await checkServerHealth();
+    lastHealthCheck = now;
+  }
+  return serverAvailable;
+}
+
 // Configure axios to send API key with all requests
 if (WAAAH_API_KEY) {
   axios.defaults.headers.common['X-API-Key'] = WAAAH_API_KEY;
@@ -64,6 +94,21 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
   if (name === 'register_agent' && !payload.agentId) payload.agentId = AGENT_ID;
   if (name === 'wait_for_prompt' && !payload.agentId) payload.agentId = AGENT_ID;
 
+  // Check server availability first
+  const available = await isServerAvailable();
+  if (!available) {
+    console.error(`[Proxy] Server unavailable at ${SERVER_URL}, cannot call ${name}`);
+    return {
+      content: [{
+        type: 'text',
+        text: `WAAAH Backend Unavailable: Cannot reach ${SERVER_URL}. ` +
+          `Please ensure the WAAAH server is running (pnpm dev in the WAAAH repo). ` +
+          `Tool: ${name}`
+      }],
+      isError: true,
+    };
+  }
+
   try {
     console.error(`[Proxy] Calling remote tool: ${name}`);
 
@@ -78,6 +123,19 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
   } catch (error: any) {
     console.error(`[Proxy] Error calling ${name}:`, error.message);
 
+    // If it's a connection error, mark server as unavailable
+    if (error.code === 'ECONNREFUSED' || error.code === 'ENOTFOUND') {
+      serverAvailable = false;
+      return {
+        content: [{
+          type: 'text',
+          text: `WAAAH Backend Unavailable: ${SERVER_URL} is not responding. ` +
+            `Start the WAAAH server with 'pnpm dev' or check your WAAAH_SERVER_URL config.`
+        }],
+        isError: true,
+      };
+    }
+
     const errorMessage = error.response?.data?.error || error.message;
     return {
       content: [{ type: 'text', text: `Proxy Error: ${errorMessage}` }],
@@ -87,6 +145,18 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
 });
 
 async function run() {
+  // Non-blocking startup health check - warn but don't crash
+  const healthy = await checkServerHealth();
+  if (healthy) {
+    serverAvailable = true;
+    lastHealthCheck = Date.now();
+    console.error(`[WAAAH Proxy] Backend server is available at ${SERVER_URL}`);
+  } else {
+    console.error(`[WAAAH Proxy] ⚠️  WARNING: Backend server not reachable at ${SERVER_URL}`);
+    console.error(`[WAAAH Proxy] Tool calls will fail until the server is started.`);
+    console.error(`[WAAAH Proxy] Start the server with: cd /path/to/WAAAH && pnpm dev`);
+  }
+
   const transport = new StdioServerTransport();
   await server.connect(transport);
   console.error('[WAAAH Proxy] Connected via Stdio');

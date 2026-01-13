@@ -11,7 +11,7 @@
  */
 
 import type { Task, TaskStatus, WorkspaceContext, StandardCapability } from '@opensourcewtf/waaah-types';
-import { ACK_TIMEOUT_MS, SCHEDULER_INTERVAL_MS, ORPHAN_TIMEOUT_MS } from './constants.js';
+import { ACK_TIMEOUT_MS, SCHEDULER_INTERVAL_MS, STALE_TASK_TIMEOUT_MS } from './constants.js';
 import { areDependenciesMet } from './services/task-lifecycle-service.js';
 
 /**
@@ -40,6 +40,10 @@ export interface ISchedulerQueue {
   getAssignedTasksForAgent(agentId: string): Task[];
   /** Database access for agent staleness check */
   getAgentLastSeen(agentId: string): number | undefined;
+  /** Get last progress timestamp for a task */
+  getTaskLastProgress(taskId: string): number | undefined;
+  /** Update task's last progress timestamp */
+  touchTask(taskId: string): void;
 }
 
 /**
@@ -83,7 +87,7 @@ export class HybridScheduler {
       this.requeueStuckTasks();
       this.checkBlockedTasks();
       this.assignPendingTasks();
-      this.rebalanceOrphanedTasks();
+      this.rebalanceStaleTasks();
     } catch (e: unknown) {
       console.error(`[Scheduler] Cycle error: ${e instanceof Error ? e.message : String(e)}`);
     }
@@ -174,32 +178,30 @@ export class HybridScheduler {
   }
 
   /**
-   * Step 3: Rebalance tasks from offline agents
+   * Step 3: Requeue stale tasks (no activity for 30 minutes)
+   * 
+   * Changed from agent-based orphan detection to task-based staleness.
+   * This is more accurate because:
+   * - An agent might be online but stuck on a different task
+   * - A task might need requeue even if the agent is technically alive
    */
-  private rebalanceOrphanedTasks(): void {
-    const busyAgentIds = this.queue.getBusyAgentIds();
-    if (busyAgentIds.length === 0) return;
-
+  private rebalanceStaleTasks(): void {
     const now = Date.now();
-    const offlineAgents = new Set<string>();
+    const inProgressTasks = this.queue.getByStatuses(['IN_PROGRESS', 'ASSIGNED']);
 
-    for (const agentId of busyAgentIds) {
-      const lastSeen = this.queue.getAgentLastSeen(agentId);
-      if (!lastSeen || (now - lastSeen > ORPHAN_TIMEOUT_MS)) {
-        offlineAgents.add(agentId);
-      }
-    }
+    if (inProgressTasks.length === 0) return;
 
-    if (offlineAgents.size === 0) return;
+    for (const task of inProgressTasks) {
+      const lastProgress = this.queue.getTaskLastProgress(task.id);
+      // Use createdAt as fallback if no progress recorded yet
+      const lastActivity = lastProgress || task.createdAt;
 
-    for (const agentId of offlineAgents) {
-      const tasks = this.queue.getAssignedTasksForAgent(agentId);
-      for (const task of tasks) {
-        console.log(`[Scheduler] Agent ${agentId} appears offline/orphaned. Requeuing task ${task.id}`);
+      if (now - lastActivity > STALE_TASK_TIMEOUT_MS) {
+        console.log(`[Scheduler] Task ${task.id} stale (no activity for 30+ min). Requeuing...`);
         this.queue.forceRetry(task.id);
       }
     }
   }
 }
 
-export { SCHEDULER_INTERVAL_MS, ACK_TIMEOUT_MS, ORPHAN_TIMEOUT_MS };
+export { SCHEDULER_INTERVAL_MS, ACK_TIMEOUT_MS, STALE_TASK_TIMEOUT_MS };

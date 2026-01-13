@@ -19,7 +19,7 @@ import { Task, TaskStatus, StandardCapability, WorkspaceContext } from '@opensou
 vi.mock('../src/state/constants.js', () => ({
   ACK_TIMEOUT_MS: 30000,
   SCHEDULER_INTERVAL_MS: 10000,
-  ORPHAN_TIMEOUT_MS: 300000,
+  STALE_TASK_TIMEOUT_MS: 1800000, // 30 min
   EVICTION_CHECK_INTERVAL_MS: 50
 }));
 
@@ -41,7 +41,9 @@ describe('Scheduler Coverage', () => {
         findAndReserveAgent: vi.fn(),
         getAssignedTasksForAgent: vi.fn().mockReturnValue([]),
         getAgentLastSeen: vi.fn(),
-        getTaskFromDB: vi.fn()
+        getTaskFromDB: vi.fn(),
+        getTaskLastProgress: vi.fn().mockReturnValue(undefined),
+        touchTask: vi.fn()
       } as unknown as ISchedulerQueue;
       scheduler = new HybridScheduler(mockQueue);
       vi.useFakeTimers();
@@ -428,7 +430,9 @@ describe('Scheduler Coverage', () => {
         findAndReserveAgent: vi.fn(),
         getAssignedTasksForAgent: vi.fn().mockReturnValue([]),
         getAgentLastSeen: vi.fn(),
-        getTaskFromDB: vi.fn()
+        getTaskFromDB: vi.fn(),
+        getTaskLastProgress: vi.fn().mockReturnValue(undefined),
+        touchTask: vi.fn()
       };
       scheduler = new HybridScheduler(mockQueue);
     });
@@ -471,10 +475,15 @@ describe('Scheduler Coverage', () => {
       expect(mockQueue.findAndReserveAgent).toHaveBeenCalled();
     });
 
-    it('rebalanceOrphanedTasks requeues tasks from offline agents', () => {
-      vi.mocked(mockQueue.getBusyAgentIds).mockReturnValue(['a1']);
-      vi.mocked(mockQueue.getAgentLastSeen).mockReturnValue(Date.now() - 360000);
-      vi.mocked(mockQueue.getAssignedTasksForAgent).mockReturnValue([{ id: 't1' } as Task]);
+    it('rebalanceStaleTasks requeues stale tasks', () => {
+      const staleTime = Date.now() - (31 * 60 * 1000); // 31 min ago
+      vi.mocked(mockQueue.getByStatuses).mockImplementation((statuses: TaskStatus[]) => {
+        if (statuses.includes('IN_PROGRESS') || statuses.includes('ASSIGNED')) {
+          return [{ id: 't1', createdAt: staleTime } as Task];
+        }
+        return [];
+      });
+      vi.mocked(mockQueue.getTaskLastProgress).mockReturnValue(undefined);
 
       scheduler.runCycle();
 
