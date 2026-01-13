@@ -2,13 +2,12 @@ import React, { useState, useEffect } from 'react';
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { X, Clock, User, FileText, Settings, CheckCircle, RefreshCw, XCircle, ChevronDown, RotateCcw } from "lucide-react";
+import { X, Clock, User, FileText, CheckCircle, RefreshCw, XCircle, ChevronDown, RotateCcw, Edit, Plus, Save } from "lucide-react";
 import { DiffViewer } from "@/components/DiffViewer";
 import type { Task } from './types';
-import { getStatusBadgeClass, getTaskDuration, formatTaskTitle, getProgressUpdates } from './utils';
+import { getStatusBadgeClass, getTaskDuration, formatTaskTitle, getProgressUpdates, formatDate } from './utils';
 import { ImagePreviewModal } from './ImagePreviewModal';
 import { MessageThread } from './MessageThread';
-import { ContextTab } from './ContextTab';
 import { TimelineTab } from './TimelineTab';
 
 interface ExpandedCardViewProps {
@@ -92,6 +91,37 @@ export const ExpandedCardView: React.FC<ExpandedCardViewProps> = ({
       return () => document.removeEventListener('click', close);
     }
   }, [navigatorOpen]);
+
+  // Context editing state (merged from ContextTab)
+  const [isEditingContext, setIsEditingContext] = useState(false);
+  const [editedWorkspace, setEditedWorkspace] = useState<{ type: string; repoId: string; branch?: string; path?: string }>(
+    task.workspaceContext || { type: 'local', repoId: '', branch: '', path: '' }
+  );
+  const [editedCapabilities, setEditedCapabilities] = useState<string[]>(
+    task.to?.requiredCapabilities || []
+  );
+  const [newCapability, setNewCapability] = useState('');
+
+  // Update local state when task changes (unless currently editing)
+  useEffect(() => {
+    if (!isEditingContext) {
+      setEditedWorkspace(task.workspaceContext || { type: 'local', repoId: '', branch: '', path: '' });
+      setEditedCapabilities(task.to?.requiredCapabilities || []);
+    }
+  }, [task, isEditingContext]);
+
+  const handleSaveContext = async () => {
+    if (!onUpdateTask) return;
+    try {
+      await onUpdateTask(task.id, {
+        workspaceContext: editedWorkspace,
+        requiredCapabilities: editedCapabilities
+      });
+      setIsEditingContext(false);
+    } catch (e) {
+      console.error("Failed to update context", e);
+    }
+  };
 
   return (
     <div
@@ -187,12 +217,12 @@ export const ExpandedCardView: React.FC<ExpandedCardViewProps> = ({
       <div className="flex-1 flex flex-row min-h-0">
         {/* Left Column: Tabs */}
         <Tabs
-          defaultValue={['REVIEW', 'IN_REVIEW', 'PENDING_RES', 'BLOCKED'].includes(task.status) ? 'review' : 'prompt'}
+          defaultValue={['REVIEW', 'IN_REVIEW', 'PENDING_RES', 'BLOCKED'].includes(task.status) ? 'review' : 'details'}
           className="flex-1 flex flex-col min-h-0 min-w-0"
         >
           <TabsList className="bg-transparent border-b border-primary/20 w-full justify-start rounded-none p-0 h-auto gap-0 flex-shrink-0">
-            <TabsTrigger value="prompt" className="rounded-none border-b-2 border-transparent data-[state=active]:border-primary data-[state=active]:bg-primary/10 px-4 py-2 text-sm flex items-center gap-2">
-              <FileText className="h-4 w-4" /> PROMPT
+            <TabsTrigger value="details" className="rounded-none border-b-2 border-transparent data-[state=active]:border-primary data-[state=active]:bg-primary/10 px-4 py-2 text-sm flex items-center gap-2">
+              <FileText className="h-4 w-4" /> DETAILS
             </TabsTrigger>
 
             <TabsTrigger value="timeline" className="rounded-none border-b-2 border-transparent data-[state=active]:border-primary data-[state=active]:bg-primary/10 px-4 py-2 text-sm flex items-center gap-2">
@@ -237,27 +267,141 @@ export const ExpandedCardView: React.FC<ExpandedCardViewProps> = ({
               )}
               <div className="absolute bottom-0 left-0 right-0 h-[2px] bg-primary hidden peer-data-[state=active]:block pointer-events-none" />
             </div>
-            <TabsTrigger value="context" className="rounded-none border-b-2 border-transparent data-[state=active]:border-primary data-[state=active]:bg-primary/10 px-4 py-2 text-sm flex items-center gap-2">
-              <Settings className="h-4 w-4" /> CONTEXT
-            </TabsTrigger>
           </TabsList>
 
           <div className="flex-1 overflow-y-auto">
-            {/* PROMPT TAB */}
-            <TabsContent value="prompt" className="m-0 p-4 h-full flex flex-col">
-              <div className="flex-1 flex flex-col space-y-3 min-h-0">
+            {/* DETAILS TAB - Unified view of prompt and context */}
+            <TabsContent value="details" className="m-0 p-4 h-full flex flex-col">
+              <div className="flex-1 flex flex-col space-y-4 min-h-0 overflow-y-auto">
+                {/* Title - Large and prominent */}
                 <div className="shrink-0">
-                  <h3 className="text-sm font-bold text-primary/70 mb-1">TASK TITLE</h3>
-                  <p className="font-bold text-lg">{formatTaskTitle(task)}</p>
+                  <h2 className="font-bold text-xl leading-tight">{formatTaskTitle(task)}</h2>
                 </div>
-                <div className="flex-1 flex flex-col min-h-0">
+
+                {/* 2-column metadata grid */}
+                <div className="shrink-0 grid grid-cols-2 gap-2 text-sm">
+                  {/* Priority */}
+                  <div className="bg-black/30 p-2 border border-primary/20">
+                    <span className="text-primary/50 text-xs block mb-1">Priority:</span>
+                    <Badge className={`text-xs ${task.priority === 'critical' ? 'bg-red-600 text-white' : task.priority === 'high' ? 'bg-orange-500 text-white' : 'bg-primary/20 text-primary'}`}>
+                      {task.priority || 'normal'}
+                    </Badge>
+                  </div>
+                  {/* Source */}
+                  <div className="bg-black/30 p-2 border border-primary/20">
+                    <span className="text-primary/50 text-xs block mb-1">Source:</span>
+                    <Badge className={`text-xs ${task.source === 'UI' ? 'bg-blue-500 text-white' : task.source === 'CLI' ? 'bg-green-500 text-white' : 'bg-purple-500 text-white'}`}>
+                      {task.source || 'MCP'}
+                    </Badge>
+                  </div>
+                  {/* Created */}
+                  <div className="bg-black/30 p-2 border border-primary/20">
+                    <span className="text-primary/50 text-xs block mb-1">Created:</span>
+                    <span className="font-mono text-sm">{formatDate(task.createdAt)}</span>
+                  </div>
+                  {/* Updated */}
+                  <div className="bg-black/30 p-2 border border-primary/20">
+                    <span className="text-primary/50 text-xs block mb-1">Updated:</span>
+                    <span className="font-mono text-sm">{formatDate(task.updatedAt || task.createdAt)}</span>
+                  </div>
+                  {/* Workspace */}
+                  <div className="bg-black/30 p-2 border border-primary/20 col-span-2">
+                    <div className="flex items-center justify-between mb-1">
+                      <span className="text-primary/50 text-xs">Workspace:</span>
+                      {onUpdateTask && (
+                        <Button variant="ghost" size="sm" className="h-5 w-5 p-0 hover:bg-primary/20" onClick={() => setIsEditingContext(!isEditingContext)}>
+                          {isEditingContext ? <X className="h-3 w-3" /> : <Edit className="h-3 w-3" />}
+                        </Button>
+                      )}
+                    </div>
+                    {isEditingContext ? (
+                      <div className="space-y-2">
+                        <div className="grid grid-cols-2 gap-2">
+                          <div>
+                            <label className="text-[10px] text-primary/50 block mb-1">Type</label>
+                            <select className="w-full bg-black border border-primary/30 p-1 text-xs" value={editedWorkspace.type || 'local'} onChange={e => setEditedWorkspace({ ...editedWorkspace, type: e.target.value })}>
+                              <option value="local">Local</option>
+                              <option value="github">GitHub</option>
+                            </select>
+                          </div>
+                          <div>
+                            <label className="text-[10px] text-primary/50 block mb-1">Repo ID</label>
+                            <input className="w-full bg-black border border-primary/30 p-1 text-xs" value={editedWorkspace.repoId || ''} onChange={e => setEditedWorkspace({ ...editedWorkspace, repoId: e.target.value })} placeholder="Owner/Repo" />
+                          </div>
+                          <div>
+                            <label className="text-[10px] text-primary/50 block mb-1">Branch</label>
+                            <input className="w-full bg-black border border-primary/30 p-1 text-xs" value={editedWorkspace.branch || ''} onChange={e => setEditedWorkspace({ ...editedWorkspace, branch: e.target.value })} placeholder="main" />
+                          </div>
+                          <div>
+                            <label className="text-[10px] text-primary/50 block mb-1">Path</label>
+                            <input className="w-full bg-black border border-primary/30 p-1 text-xs" value={editedWorkspace.path || ''} onChange={e => setEditedWorkspace({ ...editedWorkspace, path: e.target.value })} placeholder="/" />
+                          </div>
+                        </div>
+                        <Button variant="default" size="sm" className="h-6 gap-1 text-[10px] bg-green-600 hover:bg-green-700 w-full" onClick={handleSaveContext}>
+                          <Save className="h-3 w-3" /> Save Changes
+                        </Button>
+                      </div>
+                    ) : (
+                      <span className="font-mono text-sm">{task.workspaceContext?.repoId || task.to?.workspaceId || 'Not specified'}</span>
+                    )}
+                  </div>
+                </div>
+
+                {/* Required Capabilities */}
+                <div className="shrink-0">
+                  <div className="flex items-center justify-between mb-1">
+                    <span className="text-primary/50 text-xs">Required Capabilities:</span>
+                  </div>
+                  {isEditingContext ? (
+                    <div className="bg-black/30 p-2 border border-primary/20">
+                      <div className="flex flex-wrap gap-1 mb-2">
+                        {editedCapabilities.map(cap => (
+                          <Badge key={cap} variant="outline" className="text-xs border-primary/40 gap-1 pr-1">
+                            {cap}
+                            <button onClick={() => setEditedCapabilities(editedCapabilities.filter(c => c !== cap))} className="hover:text-red-500"><X className="h-3 w-3" /></button>
+                          </Badge>
+                        ))}
+                      </div>
+                      <div className="flex gap-1">
+                        <input className="flex-1 bg-black border border-primary/30 p-1 text-xs" value={newCapability} onChange={e => setNewCapability(e.target.value)} onKeyDown={e => { if (e.key === 'Enter' && newCapability.trim()) { setEditedCapabilities([...editedCapabilities, newCapability.trim()]); setNewCapability(''); } }} placeholder="Add capability..." />
+                        <Button size="sm" variant="outline" className="h-6 w-6 p-0" onClick={() => { if (newCapability.trim()) { setEditedCapabilities([...editedCapabilities, newCapability.trim()]); setNewCapability(''); } }}><Plus className="h-3 w-3" /></Button>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="flex flex-wrap gap-1">
+                      {(task.to?.requiredCapabilities && task.to.requiredCapabilities.length > 0) ? (
+                        task.to.requiredCapabilities.map(cap => (
+                          <Badge key={cap} variant="outline" className="text-xs border-primary/40">{cap}</Badge>
+                        ))
+                      ) : (
+                        <span className="text-primary/40 italic text-xs">No specific capabilities required</span>
+                      )}
+                    </div>
+                  )}
+                </div>
+
+                {/* Dependencies */}
+                {task.dependencies && task.dependencies.length > 0 && (
+                  <div className="shrink-0">
+                    <span className="text-primary/50 text-xs block mb-1">Dependencies:</span>
+                    <div className="flex flex-wrap gap-1">
+                      {task.dependencies.slice(0, 3).map((dep: string) => (
+                        <Badge key={dep} variant="outline" className="text-xs font-mono border-primary/40">{dep}</Badge>
+                      ))}
+                      {task.dependencies.length > 3 && (
+                        <Badge variant="outline" className="text-xs border-primary/40">+{task.dependencies.length - 3} more</Badge>
+                      )}
+                    </div>
+                  </div>
+                )}
+
+                {/* Full Prompt - scrollable */}
+                <div className="flex-1 flex flex-col min-h-[200px]">
                   <h3 className="text-sm font-bold text-primary/70 mb-1 shrink-0">FULL PROMPT</h3>
                   <pre className="whitespace-pre-wrap text-sm bg-black/30 p-4 border border-primary/20 flex-1 overflow-y-auto">{task.prompt}</pre>
                 </div>
               </div>
             </TabsContent>
-
-
 
             {/* TIMELINE TAB - Interleaved chronological view */}
             <TabsContent value="timeline" className="m-0 p-4 h-full">
@@ -283,11 +427,6 @@ export const ExpandedCardView: React.FC<ExpandedCardViewProps> = ({
                   />
                 </div>
               </div>
-            </TabsContent>
-
-            {/* CONTEXT TAB */}
-            <TabsContent value="context" className="m-0 p-4 h-full flex flex-col">
-              <ContextTab task={task} onUpdateTask={onUpdateTask} />
             </TabsContent>
           </div>
         </Tabs>
