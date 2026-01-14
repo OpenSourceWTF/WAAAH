@@ -40,10 +40,11 @@ export class EvictionService implements IEvictionService {
 
   /**
    * Queues an eviction for an agent.
+   * For SHUTDOWN action, also removes agent from waiting state and deletes from registry.
    * 
    * @param agentId - The agent to evict
    * @param reason - Human-readable reason for eviction
-   * @param action - Either 'RESTART' (graceful) or 'SHUTDOWN' (immediate)
+   * @param action - Either 'RESTART' (graceful) or 'SHUTDOWN' (immediate removal)
    */
   queueEviction(agentId: string, reason: string, action: EvictionAction): void {
     // Check existing eviction - don't downgrade SHUTDOWN to RESTART
@@ -55,11 +56,22 @@ export class EvictionService implements IEvictionService {
       return;
     }
 
-    this.db.prepare(
-      'UPDATE agents SET eviction_requested = 1, eviction_reason = ?, eviction_action = ? WHERE id = ?'
-    ).run(reason, action, agentId);
+    // Clear waiting state immediately so agent shows as offline
+    this.db.prepare('UPDATE agents SET waitingSince = NULL WHERE id = ?').run(agentId);
 
-    console.log(`[Eviction] Queued eviction for ${agentId}: ${action} (${reason})`);
+    if (action === 'SHUTDOWN') {
+      // For SHUTDOWN: Delete agent from registry entirely
+      // Agent will need to re-register to appear again
+      this.db.prepare('DELETE FROM agents WHERE id = ?').run(agentId);
+      console.log(`[Eviction] SHUTDOWN: Removed agent ${agentId} from registry (${reason})`);
+    } else {
+      // For RESTART: Just set eviction flag - agent will get signal on next poll
+      this.db.prepare(
+        'UPDATE agents SET eviction_requested = 1, eviction_reason = ?, eviction_action = ? WHERE id = ?'
+      ).run(reason, action, agentId);
+      console.log(`[Eviction] Queued eviction for ${agentId}: ${action} (${reason})`);
+    }
+
     this.emitter?.emit('eviction', agentId);
   }
 
