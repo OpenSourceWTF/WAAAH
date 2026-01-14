@@ -4,7 +4,8 @@
  * Provides toast notifications for task events via EventBus/Socket.io.
  * Subscribes to task:created and error events to show contextual toasts.
  */
-import { createContext, useContext, useState, useCallback, useEffect } from 'react';
+import { createContext, useContext, useState, useCallback, useEffect, useRef } from 'react';
+import { createPortal } from 'react-dom';
 import type { ReactNode } from 'react';
 
 // Toast types with corresponding colors
@@ -279,33 +280,47 @@ export function NotificationCenter() {
   const { history, unreadCount, clearHistory, markAllRead } = useToast();
   const [isOpen, setIsOpen] = useState(false);
 
+  const buttonRef = useRef<HTMLButtonElement>(null);
+  const [dropdownPos, setDropdownPos] = useState({ top: 0, right: 0 });
+
   // Format relative time for notifications
   const formatTime = (timestamp: number) => {
     const diff = Date.now() - timestamp;
-    const minutes = Math.floor(diff / 60000);
-    if (minutes < 1) return 'now';
-    if (minutes < 60) return `${minutes}m ago`;
-    const hours = Math.floor(minutes / 60);
-    if (hours < 24) return `${hours}h ago`;
-    return `${Math.floor(hours / 24)}d ago`;
+    if (diff < 60000) return 'Just now';
+    if (diff < 3600000) return `${Math.floor(diff / 60000)}m ago`;
+    if (diff < 86400000) return `${Math.floor(diff / 3600000)}h ago`;
+    return `${Math.floor(diff / 86400000)}d ago`;
   };
 
-  // Close dropdown when clicking outside
+  // Close on outside click
   const handleClickOutside = useCallback(() => {
-    if (isOpen) {
-      setIsOpen(false);
-      markAllRead();
+    setIsOpen(false);
+  }, []);
+
+  // Update position when opening
+  const handleToggle = useCallback(() => {
+    if (buttonRef.current) {
+      const rect = buttonRef.current.getBoundingClientRect();
+      setDropdownPos({ top: rect.bottom + 8, right: window.innerWidth - rect.right });
     }
+    const willOpen = !isOpen;
+    setIsOpen(willOpen);
+    if (willOpen) markAllRead();
   }, [isOpen, markAllRead]);
+
+  // Handle window resize to close dropdown or update pos
+  useEffect(() => {
+    const handleResize = () => setIsOpen(false);
+    window.addEventListener('resize', handleResize);
+    return () => window.removeEventListener('resize', handleResize);
+  }, []);
 
   return (
     <div className="relative">
       {/* Bell button */}
       <button
-        onClick={() => {
-          setIsOpen(!isOpen);
-          if (!isOpen) markAllRead();
-        }}
+        ref={buttonRef}
+        onClick={handleToggle}
         className="relative w-10 h-10 flex items-center justify-center border border-primary/30 hover:bg-primary/20 transition-colors"
         title="Notifications"
       >
@@ -326,74 +341,92 @@ export function NotificationCenter() {
         )}
       </button>
 
-      {/* Dropdown */}
-      {isOpen && (
+      {/* Dropdown - rendered via portal to escape header stacking context */}
+      {isOpen && createPortal(
         <>
           {/* Backdrop */}
-          <div className="fixed inset-0 z-40" onClick={handleClickOutside} />
+          <div className="fixed inset-0 z-[9998]" onClick={handleClickOutside} />
 
           {/* Dropdown panel */}
-          <div className="absolute right-0 top-full mt-2 w-80 max-h-96 overflow-hidden bg-card border-2 border-primary z-50 shadow-lg animate-card-expand">
+          <div className="fixed w-80 max-h-96 overflow-hidden bg-card border-2 border-primary z-[9999] shadow-lg animate-card-expand" style={{ top: dropdownPos.top, right: dropdownPos.right }}>
             {/* Header */}
             <div className="flex items-center justify-between px-3 py-2 border-b border-primary/30 bg-primary/10">
               <span className="text-xs font-bold tracking-widest text-primary">NOTIFICATIONS</span>
+              {unreadCount > 0 && (
+                <button
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    markAllRead();
+                  }}
+                  className="text-[10px] text-primary hover:underline"
+                >
+                  Mark all read
+                </button>
+              )}
+            </div>
+
+            {/* List */}
+            <div className="overflow-y-auto max-h-[300px]">
+              {history.length === 0 ? (
+                <div className="p-4 text-center text-slate-500 text-sm italic">
+                  No notifications
+                </div>
+              ) : (
+                <div className="divide-y divide-primary/20">
+                  {history.map(notification => (
+                    <div
+                      key={notification.id}
+                      className={`p-3 hover:bg-white/5 transition-colors ${notification.type === 'error' ? 'bg-red-500/5' : ''}`}
+                    >
+                      <div className="flex items-start gap-2">
+                        {/* Type icon */}
+                        <span className={`flex-shrink-0 text-sm ${notification.type === 'success' ? 'text-green-500' :
+                          notification.type === 'warning' ? 'text-amber-500' :
+                            notification.type === 'error' ? 'text-red-500' :
+                              'text-slate-400'
+                          }`}>
+                          {notification.type === 'success' && '✓'}
+                          {notification.type === 'warning' && '⚠'}
+                          {notification.type === 'error' && '✕'}
+                          {notification.type === 'info' && 'ℹ'}
+                        </span>
+
+                        <div className="flex-1 min-w-0">
+                          <p className={`text-sm leading-tight ${notification.type === 'error' ? 'text-red-400' : 'text-slate-200'}`}>
+                            {notification.message}
+                          </p>
+                          <p className="text-[10px] text-slate-500 mt-1 uppercase tracking-wider">
+                            {formatTime(notification.createdAt)}
+                          </p>
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {/* Footer */}
+            <div className="p-2 border-t border-primary/30 bg-primary/5 flex justify-end">
               {history.length > 0 && (
                 <button
                   onClick={(e) => {
                     e.stopPropagation();
                     clearHistory();
                   }}
-                  className="text-[10px] font-bold text-primary/60 hover:text-primary uppercase"
+                  className="text-[10px] text-primary/70 hover:text-primary hover:underline"
                 >
-                  Clear All
+                  Clear History
                 </button>
               )}
             </div>
-
-            {/* Notification list */}
-            <div className="overflow-y-auto max-h-80 scrollbar-none">
-              {history.length === 0 ? (
-                <div className="p-4 text-center text-primary/40 text-sm">
-                  No notifications
-                </div>
-              ) : (
-                history.slice(0, 10).map((notification) => (
-                  <div
-                    key={notification.id}
-                    className="px-3 py-2 border-b border-primary/10 hover:bg-primary/5 transition-colors"
-                  >
-                    <div className="flex items-start gap-2">
-                      {/* Type icon */}
-                      <span className={`flex-shrink-0 text-sm ${
-                        notification.type === 'success' ? 'text-green-500' :
-                        notification.type === 'warning' ? 'text-amber-500' :
-                        notification.type === 'error' ? 'text-red-500' :
-                        'text-slate-400'
-                      }`}>
-                        {notification.type === 'success' && '✓'}
-                        {notification.type === 'warning' && '⚠'}
-                        {notification.type === 'error' && '✕'}
-                        {notification.type === 'info' && 'ℹ'}
-                      </span>
-                      {/* Message */}
-                      <div className="flex-1 min-w-0">
-                        <p className="text-xs text-foreground font-mono truncate lowercase">
-                          {notification.message}
-                        </p>
-                        <p className="text-[10px] text-primary/40 mt-0.5">
-                          {formatTime(notification.createdAt)}
-                        </p>
-                      </div>
-                    </div>
-                  </div>
-                ))
-              )}
-            </div>
           </div>
-        </>
+        </>,
+        document.body
       )}
     </div>
   );
 }
 
 export default ToastProvider;
+
