@@ -1,7 +1,8 @@
 /**
- * NotificationCenter - Dropdown component for notification history
+ * NotificationCenter - Dropdown to show notification history
  */
-import { useState, useCallback } from 'react';
+import { useState, useCallback, useRef, useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import { useToast } from './ToastProvider';
 
 // ============================================================================
@@ -136,22 +137,35 @@ export function NotificationCenter() {
   const { history, unreadCount, clearHistory, markAllRead } = useToast();
   const [isOpen, setIsOpen] = useState(false);
 
-  const handleToggle = () => {
-    const newState = !isOpen;
-    setIsOpen(newState);
-    if (newState) markAllRead();
-  };
+  const buttonRef = useRef<HTMLButtonElement>(null);
+  const [dropdownPos, setDropdownPos] = useState({ top: 0, right: 0 });
+
+  // Update position when opening
+  const handleToggle = useCallback(() => {
+    if (buttonRef.current) {
+      const rect = buttonRef.current.getBoundingClientRect();
+      setDropdownPos({ top: rect.bottom + 8, right: window.innerWidth - rect.right });
+    }
+    const willOpen = !isOpen;
+    setIsOpen(willOpen);
+    if (willOpen) markAllRead();
+  }, [isOpen, markAllRead]);
 
   const handleClose = useCallback(() => {
-    if (isOpen) {
-      setIsOpen(false);
-      markAllRead();
-    }
-  }, [isOpen, markAllRead]);
+    setIsOpen(false);
+  }, []);
+
+  // Handle window resize to close dropdown or update pos
+  useEffect(() => {
+    const handleResize = () => setIsOpen(false);
+    window.addEventListener('resize', handleResize);
+    return () => window.removeEventListener('resize', handleResize);
+  }, []);
 
   return (
     <div className="relative">
       <button
+        ref={buttonRef}
         onClick={handleToggle}
         className="relative w-10 h-10 flex items-center justify-center border border-primary/30 hover:bg-primary/20 transition-colors"
         title="Notifications"
@@ -160,16 +174,17 @@ export function NotificationCenter() {
         <UnreadBadge count={unreadCount} />
       </button>
 
-      {isOpen && (
+      {isOpen && createPortal(
         <>
-          <div className="fixed inset-0 z-40" onClick={handleClose} />
-          <div className="absolute right-0 top-full mt-2 w-80 max-h-96 overflow-hidden bg-card border-2 border-primary z-50 shadow-lg animate-card-expand">
+          <div className="fixed inset-0 z-[9998]" onClick={handleClose} />
+          <div className="fixed w-80 max-h-96 overflow-hidden bg-card border-2 border-primary z-[9999] shadow-lg animate-card-expand" style={{ top: dropdownPos.top, right: dropdownPos.right }}>
             <NotificationHeader onClear={clearHistory} hasItems={history.length > 0} />
             <div className="overflow-y-auto max-h-80 scrollbar-none">
               <NotificationList notifications={history} />
             </div>
           </div>
-        </>
+        </>,
+        document.body
       )}
     </div>
   );
