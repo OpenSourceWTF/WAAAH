@@ -392,12 +392,19 @@ fi
         console.log(`[Tool] Delivering ${unreadComments.length} unread comments to agent for task ${params.taskId}`);
       }
 
+      // Check for pending eviction
+      const evictionSignal = this.queue.popEviction(params.agentId);
+      if (evictionSignal) {
+        console.log(`[Tool] Delivering eviction signal to ${params.agentId} during progress update`);
+      }
+
       return {
         content: [{
           type: 'text',
           text: JSON.stringify({
             recorded: true,
-            unreadComments: unreadComments.length > 0 ? unreadComments : undefined
+            unreadComments: unreadComments.length > 0 ? unreadComments : undefined,
+            evictionSignal: evictionSignal || undefined
           })
         }]
       };

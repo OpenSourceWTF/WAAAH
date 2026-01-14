@@ -55,10 +55,18 @@ export class EvictionService implements IEvictionService {
       return;
     }
 
-    this.db.prepare(
-      'UPDATE agents SET eviction_requested = 1, eviction_reason = ?, eviction_action = ? WHERE id = ?'
-    ).run(reason, action, agentId);
+    if (action === 'SHUTDOWN') {
+      // Immediate cleanup for SHUTDOWN
+      this.db.prepare(
+        'DELETE FROM agents WHERE id = ?'
+      ).run(agentId);
 
+      // Removed invalid property access
+    } else {
+      this.db.prepare(
+        'UPDATE agents SET eviction_requested = 1, eviction_reason = ?, eviction_action = ? WHERE id = ?'
+      ).run(reason, action, agentId);
+    }
     console.log(`[Eviction] Queued eviction for ${agentId}: ${action} (${reason})`);
     this.emitter?.emit('eviction', agentId);
   }
