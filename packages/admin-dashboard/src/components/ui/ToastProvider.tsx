@@ -4,7 +4,8 @@
  * Provides toast notifications for task events via EventBus/Socket.io.
  * Subscribes to task:created and error events to show contextual toasts.
  */
-import { createContext, useContext, useState, useCallback, useEffect } from 'react';
+import { createContext, useContext, useState, useCallback, useEffect, useRef } from 'react';
+import { createPortal } from 'react-dom';
 import type { ReactNode } from 'react';
 
 // Toast types with corresponding colors
@@ -274,10 +275,13 @@ export function ToastProvider({ children }: ToastProviderProps) {
 
 /**
  * NotificationCenter - Dropdown to show notification history
+ * Uses createPortal to render dropdown at document body level to avoid z-index stacking issues
  */
 export function NotificationCenter() {
   const { history, unreadCount, clearHistory, markAllRead } = useToast();
   const [isOpen, setIsOpen] = useState(false);
+  const buttonRef = useRef<HTMLButtonElement>(null);
+  const [dropdownPos, setDropdownPos] = useState({ top: 0, right: 0 });
 
   // Format relative time for notifications
   const formatTime = (timestamp: number) => {
@@ -298,14 +302,23 @@ export function NotificationCenter() {
     }
   }, [isOpen, markAllRead]);
 
+  // Toggle dropdown and update position based on button rect
+  const handleToggle = useCallback(() => {
+    if (buttonRef.current) {
+      const rect = buttonRef.current.getBoundingClientRect();
+      setDropdownPos({ top: rect.bottom + 8, right: window.innerWidth - rect.right });
+    }
+    const willOpen = !isOpen;
+    setIsOpen(willOpen);
+    if (willOpen) markAllRead();
+  }, [isOpen, markAllRead]);
+
   return (
     <div className="relative">
       {/* Bell button */}
       <button
-        onClick={() => {
-          setIsOpen(!isOpen);
-          if (!isOpen) markAllRead();
-        }}
+        ref={buttonRef}
+        onClick={handleToggle}
         className="relative w-10 h-10 flex items-center justify-center border border-primary/30 hover:bg-primary/20 transition-colors"
         title="Notifications"
       >
@@ -326,14 +339,14 @@ export function NotificationCenter() {
         )}
       </button>
 
-      {/* Dropdown */}
-      {isOpen && (
+      {/* Dropdown - rendered via portal to escape header stacking context */}
+      {isOpen && createPortal(
         <>
           {/* Backdrop */}
-          <div className="fixed inset-0 z-40" onClick={handleClickOutside} />
+          <div className="fixed inset-0 z-[9998]" onClick={handleClickOutside} />
 
           {/* Dropdown panel */}
-          <div className="absolute right-0 top-full mt-2 w-80 max-h-96 overflow-hidden bg-card border-2 border-primary z-50 shadow-lg animate-card-expand">
+          <div className="fixed w-80 max-h-96 overflow-hidden bg-card border-2 border-primary z-[9999] shadow-lg animate-card-expand" style={{ top: dropdownPos.top, right: dropdownPos.right }}>
             {/* Header */}
             <div className="flex items-center justify-between px-3 py-2 border-b border-primary/30 bg-primary/10">
               <span className="text-xs font-bold tracking-widest text-primary">NOTIFICATIONS</span>
@@ -364,12 +377,11 @@ export function NotificationCenter() {
                   >
                     <div className="flex items-start gap-2">
                       {/* Type icon */}
-                      <span className={`flex-shrink-0 text-sm ${
-                        notification.type === 'success' ? 'text-green-500' :
+                      <span className={`flex-shrink-0 text-sm ${notification.type === 'success' ? 'text-green-500' :
                         notification.type === 'warning' ? 'text-amber-500' :
-                        notification.type === 'error' ? 'text-red-500' :
-                        'text-slate-400'
-                      }`}>
+                          notification.type === 'error' ? 'text-red-500' :
+                            'text-slate-400'
+                        }`}>
                         {notification.type === 'success' && '✓'}
                         {notification.type === 'warning' && '⚠'}
                         {notification.type === 'error' && '✕'}
@@ -390,7 +402,8 @@ export function NotificationCenter() {
               )}
             </div>
           </div>
-        </>
+        </>,
+        document.body
       )}
     </div>
   );

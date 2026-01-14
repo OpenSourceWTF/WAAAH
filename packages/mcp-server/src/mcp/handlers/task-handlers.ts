@@ -369,6 +369,7 @@ fi
 
   /**
    * Updates progress for a task with an observation message.
+   * Also checks for pending eviction signals and returns them to the agent.
    */
   async update_progress(args: unknown) {
     try {
@@ -385,6 +386,21 @@ fi
       }, true, 'progress');
 
       console.log(`[Tool] Progress update for ${params.taskId}: ${params.phase || 'N/A'} - ${params.message.substring(0, 50)}...`);
+
+      // Check for pending eviction signal - if found, return it to agent
+      const evictionSignal = this.queue.popEviction(params.agentId);
+      if (evictionSignal) {
+        console.log(`[Tool] Eviction signal delivered to ${params.agentId} during update_progress: ${evictionSignal.reason}`);
+        return {
+          content: [{
+            type: 'text',
+            text: JSON.stringify({
+              recorded: true,
+              eviction: evictionSignal
+            })
+          }]
+        };
+      }
 
       const unreadComments = this.queue.getUnreadComments(params.taskId);
       if (unreadComments.length > 0) {
